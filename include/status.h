@@ -11,7 +11,9 @@
 
 typedef struct {
 #define STATUS_LENGTH                                                        \
-    ((BLOCK_COUNT * (MEMBER_LENGTH(block, output) - 1) + CLICKABLE_BLOCKS) + \
+    (BLOCK_COUNT * ((MEMBER_LENGTH(block, output) - 1) +                     \
+                    (MEMBER_LENGTH(block, icon) - 1) +                       \
+                    CLICKABLE_BLOCKS) +                                      \
      (BLOCK_COUNT - 1 + LEADING_DELIMITER + TRAILING_DELIMITER) *            \
          (LEN(DELIMITER) - 1) +                                              \
      1)

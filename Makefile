@@ -18,6 +18,7 @@ LDLIBS := $(shell pkg-config --libs $(LIBS))
 
 SRCS := $(wildcard $(SRC_DIR)/*.c)
 OBJS := $(subst $(SRC_DIR)/,$(BUILD_DIR)/,$(SRCS:.c=.o))
+SCRIPTS := $(wildcard scripts/sb-*)
 
 INSTALL_DIR := $(DESTDIR)$(PREFIX)/bin
 
@@ -49,9 +50,17 @@ clean:
 install: $(BUILD_DIR)/$(BIN)
 	$(PRINTF) "INSTALL" $(INSTALL_DIR)/$(BIN)
 	$Qinstall -D -m 755 $< $(INSTALL_DIR)/$(BIN)
+	$Qfor script in $(SCRIPTS); do \
+		printf "%-8s %s\n" "INSTALL" "$(INSTALL_DIR)/$$(basename $$script)"; \
+		install -D -m 755 "$$script" "$(INSTALL_DIR)/$$(basename $$script)"; \
+	done
 
 uninstall:
 	$(PRINTF) "RM" $(INSTALL_DIR)/$(BIN)
 	$Q$(RM) $(INSTALL_DIR)/$(BIN)
+	$Qfor script in $(SCRIPTS); do \
+		printf "%-8s %s\n" "RM" "$(INSTALL_DIR)/$$(basename $$script)"; \
+		$(RM) "$(INSTALL_DIR)/$$(basename $$script)"; \
+	done
 
 .PHONY: all clean install uninstall

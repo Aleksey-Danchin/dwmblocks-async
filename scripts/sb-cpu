@@ -1,0 +1,100 @@
+#!/bin/sh
+
+temp=
+for h in /sys/class/hwmon/hwmon*; do
+    [ -d "$h" ] || continue
+    name=$(cat "$h/name" 2>/dev/null)
+    case "$name" in
+        k10temp|coretemp|zenpower|cpu_thermal)
+            for t in "$h"/temp*_input; do
+                [ -r "$t" ] || continue
+                v=$(cat "$t" 2>/dev/null)
+                [ -n "$v" ] || continue
+                c=$(( (v + 500) / 1000 ))
+                if [ -z "$temp" ] || [ "$c" -gt "$temp" ]; then
+                    temp=$c
+                fi
+            done
+            [ -n "$temp" ] && break
+            ;;
+    esac
+done
+
+if [ -z "$temp" ]; then
+    for z in /sys/class/thermal/thermal_zone*; do
+        [ -r "$z/temp" ] || continue
+        v=$(cat "$z/temp" 2>/dev/null)
+        [ -n "$v" ] || continue
+        c=$(( (v + 500) / 1000 ))
+        if [ -z "$temp" ] || [ "$c" -gt "$temp" ]; then
+            temp=$c
+        fi
+    done
+fi
+
+if [ -n "$temp" ]; then
+    temp_str="${temp}°C"
+else
+    temp_str="N/A"
+fi
+
+blink_prefix() {
+    if [ $(( $(date +%s) % 2 )) -eq 0 ]; then
+        printf '^c#ff5555^'
+    fi
+}
+
+cpu_limit=95
+temp_limit=90
+
+pct=$(awk '
+function read_stats(which,   line, a, total, idle) {
+    while ((getline line < "/proc/stat") > 0) {
+        split(line, a, " ")
+        if (a[1] != "cpu")
+            continue
+        total = a[2] + a[3] + a[4] + a[5] + a[6] + a[7] + a[8] + a[9]
+        idle = a[5] + a[6]
+        if (which == 1) {
+            t1 = total
+            i1 = idle
+        } else {
+            t2 = total
+            i2 = idle
+        }
+        break
+    }
+    close("/proc/stat")
+}
+BEGIN {
+    read_stats(1)
+    system("sleep 0.2")
+    read_stats(2)
+
+    dt = t2 - t1
+    di = i2 - i1
+    if (dt <= 0)
+        p = 0
+    else
+        p = (dt - di) * 100 / dt
+    if (p < 0)
+        p = 0
+    if (p > 100)
+        p = 100
+    printf "%.0f\n", p
+    exit
+}
+'
+)
+
+urgent=0
+[ "$pct" -ge "$cpu_limit" ] && urgent=1
+if [ -n "$temp" ] && [ "$temp" -ge "$temp_limit" ]; then
+    urgent=1
+fi
+
+if [ "$urgent" -eq 1 ]; then
+    echo "$(blink_prefix)${pct}% (${temp_str})"
+else
+    echo "${pct}% (${temp_str})"
+fi

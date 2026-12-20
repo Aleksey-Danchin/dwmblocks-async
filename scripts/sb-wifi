@@ -1,0 +1,74 @@
+#!/bin/sh
+
+# Суммарный трафик с момента загрузки компьютера.
+set -- $(awk 'NR > 2 && $1 !~ /^lo:/ {
+    gsub(":", "", $1)
+    rx += $2
+    tx += $10
+}
+END { printf "%d %d\n", rx, tx }' /proc/net/dev)
+rx=${1:-0}
+tx=${2:-0}
+
+human() {
+    awk -v bytes="$1" 'BEGIN {
+        split("B KiB MiB GiB TiB", unit, " ")
+        i = 1
+        while (bytes >= 1024 && i < 5) {
+            bytes /= 1024
+            i++
+        }
+        if (i == 1)
+            printf "%.0f%s", bytes, unit[i]
+        else
+            printf "%.1f%s", bytes, unit[i]
+    }'
+}
+
+traffic="$(human "$rx") $(human "$tx")"
+
+blink_prefix() {
+    if [ $(( $(date +%s) % 2 )) -eq 0 ]; then
+        printf '^c#ff5555^'
+    fi
+}
+
+bad_signal=30
+
+# Находим имя активного беспроводного интерфейса (например, wlan0 или wlp2s0)
+iface=$(awk 'NR==3 {gsub(":", "", $1); print $1}' /proc/net/wireless)
+
+if [ -z "$iface" ]; then
+    echo "$(blink_prefix)󰤭 Offline ($traffic)"
+    exit 0
+fi
+
+# Получаем SSID через iw
+ssid=$(iw dev "$iface" link 2>/dev/null | awk -F': ' '/SSID/ {print $2}')
+
+if [ -z "$ssid" ]; then
+    echo "$(blink_prefix)󰤭 Offline ($traffic)"
+    exit 0
+fi
+
+# Переводим уровень качества (из 70) в проценты
+qual=$(awk 'NR==3 {print int($3 * 100 / 70)}' /proc/net/wireless)
+qual=${qual:-0}
+[ "$qual" -gt 100 ] && qual=100
+[ "$qual" -lt 0 ] && qual=0
+
+if [ "$qual" -ge 75 ]; then
+    icon="󰤨"
+elif [ "$qual" -ge 50 ]; then
+    icon="󰤥"
+elif [ "$qual" -ge 25 ]; then
+    icon="󰤢"
+else
+    icon="󰤟"
+fi
+
+if [ "$qual" -lt "$bad_signal" ]; then
+    echo "$(blink_prefix)$icon $ssid (${qual}% $traffic)"
+else
+    echo "$icon $ssid (${qual}% $traffic)"
+fi

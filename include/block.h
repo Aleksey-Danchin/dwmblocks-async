@@ -9,7 +9,7 @@
 #include "util.h"
 
 typedef struct {
-    const char *const icon;
+    char icon[MAX_ICON_LENGTH];
     const char *const command;
     const unsigned int interval;
     const int signal;

@@ -1,0 +1,30 @@
+#!/bin/sh
+
+# Print the active keyboard layout, uppercase while Caps Lock is enabled.
+
+layouts=$(setxkbmap -query 2>/dev/null | awk '/^layout:/ {print $2; exit}')
+[ -n "$layouts" ] || exit 0
+
+xset_q=$(xset q 2>/dev/null) || exit 0
+
+group=1
+for n in 2 3 4; do
+    if printf '%s\n' "$xset_q" | grep -qE "Group $n: *on"; then
+        group=$n
+        break
+    fi
+done
+
+layout=$(printf '%s\n' "$layouts" | cut -d, -f"$group")
+case "$layout" in
+    us|en) code=EN ;;
+    ru) code=RU ;;
+    '') exit 0 ;;
+    *) code=$(printf '%s' "$layout" | tr '[:lower:]' '[:upper:]') ;;
+esac
+
+if printf '%s\n' "$xset_q" | grep -q 'Caps Lock: *on'; then
+    printf '%s\n' "$code"
+else
+    printf '%s\n' "$code" | tr '[:upper:]' '[:lower:]'
+fi

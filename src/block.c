@@ -16,7 +16,6 @@
 block block_new(const char *const icon, const char *const command,
                 const unsigned int interval, const int signal) {
     block block = {
-        .icon = icon,
         .command = command,
         .interval = interval,
         .signal = signal,
@@ -24,6 +23,7 @@ block block_new(const char *const icon, const char *const command,
         .output = {[0] = '\0'},
         .fork_pid = -1,
     };
+    (void)snprintf(block.icon, LEN(block.icon), "%s", icon);
 
     return block;
 }

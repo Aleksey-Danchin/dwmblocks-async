@@ -1,0 +1,38 @@
+#!/bin/sh
+
+blink_prefix() {
+    if [ $(( $(date +%s) % 2 )) -eq 0 ]; then
+        printf '^c#ff5555^'
+    fi
+}
+
+mem_limit=95
+
+set -- $(awk '
+    /^MemTotal:/ { total = $2 }
+    /^MemAvailable:/ { avail = $2; has_avail = 1 }
+    /^MemFree:/ { free = $2 }
+    /^Buffers:/ { buffers = $2 }
+    /^Cached:/ { cached = $2 }
+    END {
+        if (total <= 0) {
+            print "0 0.0 0.0"
+            exit
+        }
+        if (!has_avail)
+            avail = free + buffers + cached
+        used = total - avail
+        pct = used * 100 / total
+        printf "%.0f %.1f %.1f\n", pct, used / 1048576, total / 1048576
+    }
+' /proc/meminfo)
+
+pct=${1:-0}
+used=${2:-0.0}
+total=${3:-0.0}
+
+if [ "$pct" -ge "$mem_limit" ]; then
+    echo "$(blink_prefix)${pct}% (${used}/${total}GB)"
+else
+    echo "${pct}% (${used}/${total}GB)"
+fi

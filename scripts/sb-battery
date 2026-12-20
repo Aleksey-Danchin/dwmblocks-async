@@ -1,0 +1,50 @@
+#!/bin/sh
+
+blink_prefix() {
+    if [ $(( $(date +%s) % 2 )) -eq 0 ]; then
+        printf '^c#ff5555^'
+    fi
+}
+
+low_battery=10
+
+info=$(acpi -b 2>/dev/null | head -n 1)
+[ -z "$info" ] && exit 0
+
+status=$(printf '%s\n' "$info" | awk -F', ' '{print $1}' | awk '{print $3}')
+cap=$(printf '%s\n' "$info" | awk -F', ' '{print $2}')
+
+case "$cap" in
+    *%) ;;
+    *) exit 0 ;;
+esac
+
+level=${cap%\%}
+case "$level" in
+    ''|*[!0-9]*) level=0 ;;
+esac
+
+if [ "$status" = "Charging" ]; then
+    icon=""
+elif [ "$level" -ge 90 ]; then
+    icon=""
+elif [ "$level" -ge 70 ]; then
+    icon=""
+elif [ "$level" -ge 40 ]; then
+    icon=""
+elif [ "$level" -ge 20 ]; then
+    icon=""
+else
+    icon=""
+fi
+
+urgent=0
+if [ "$level" -le "$low_battery" ] && [ "$status" != "Charging" ]; then
+    urgent=1
+fi
+
+if [ "$urgent" -eq 1 ]; then
+    echo "$(blink_prefix)$icon $cap"
+else
+    echo "$icon $cap"
+fi

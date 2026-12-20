@@ -63,15 +63,22 @@ With `dwmblocks-async`, the computer executes each block asynchronously
 
 ## Installation
 
-Clone this repository, modify `config.h` appropriately, then compile the
-program:
+Clone this repository, install the dependencies, modify `config.h`
+appropriately, and compile the program:
 
 ```sh
 git clone https://github.com/UtkarshVerma/dwmblocks-async.git
 cd dwmblocks-async
+./scripts/prepare.sh
 vi config.h
 sudo make install
 ```
+
+`make install` installs the `dwmblocks` binary and the bundled block scripts
+from `scripts/` into `$(PREFIX)/bin` (default `/usr/local/bin`), so the default
+configuration can invoke them as `sb-wifi`, `sb-cpu`, `sb-mem`, etc. right after
+installation. Install the Nerd Font symbols yourself if you want the icons from
+the default configuration to render.
 
 ## Usage
 
@@ -111,7 +118,10 @@ Apart from defining the blocks, features can be toggled through `config.h`:
 #define DELIMITER "  "
 
 // Maximum number of Unicode characters that a block can output.
-#define MAX_BLOCK_OUTPUT_LENGTH 45
+#define MAX_BLOCK_OUTPUT_LENGTH 1024
+
+// Maximum number of bytes a block icon (including status2d markup and NUL).
+#define MAX_ICON_LENGTH 64
 
 // Control whether blocks are clickable.
 #define CLICKABLE_BLOCKS 1
@@ -122,6 +132,9 @@ Apart from defining the blocks, features can be toggled through `config.h`:
 // Control whether a trailing delimiter should be appended to the status.
 #define TRAILING_DELIMITER 0
 ```
+
+Icons and block output may contain status2d markup such as `^c#RRGGBB^`,
+`^b#RRGGBB^`, and `^d^`. The bundled `dwm` configuration renders this markup.
 
 ### Signalling changes
 
