@@ -24,8 +24,39 @@ apt-get install -y --no-install-recommends \
     pkg-config \
     acpi \
     brightnessctl \
+    curl \
+    fontconfig \
+    fonts-dejavu-core \
     gawk \
     iw \
+    unzip \
     wireplumber \
     x11-xkb-utils \
     x11-xserver-utils
+
+install_nerd_font() {
+    if fc-list 2>/dev/null | grep -q 'Symbols Nerd Font'; then
+        return 0
+    fi
+
+    if apt-cache show fonts-nerd-symbols >/dev/null 2>&1; then
+        apt-get install -y --no-install-recommends fonts-nerd-symbols
+        fc-cache -f >/dev/null 2>&1 || true
+        return 0
+    fi
+
+    fontdir=/usr/local/share/fonts/nerd-fonts
+    tmpdir=$(mktemp -d)
+    if ! curl -fsSL -o "$tmpdir/NerdFontsSymbolsOnly.zip" \
+        https://github.com/ryanoasis/nerd-fonts/releases/latest/download/NerdFontsSymbolsOnly.zip; then
+        rm -rf "$tmpdir"
+        echo "error: could not download Nerd Font symbols" >&2
+        exit 1
+    fi
+    install -d "$fontdir"
+    unzip -oq "$tmpdir/NerdFontsSymbolsOnly.zip" '*.ttf' -d "$fontdir"
+    rm -rf "$tmpdir"
+    fc-cache -f >/dev/null 2>&1 || true
+}
+
+install_nerd_font

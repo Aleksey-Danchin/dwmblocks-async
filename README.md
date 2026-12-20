@@ -77,8 +77,8 @@ sudo make install
 `make install` installs the `dwmblocks` binary and the bundled block scripts
 from `scripts/` into `$(PREFIX)/bin` (default `/usr/local/bin`), so the default
 configuration can invoke them as `sb-wifi`, `sb-cpu`, `sb-mem`, etc. right after
-installation. Install the Nerd Font symbols yourself if you want the icons from
-the default configuration to render.
+installation. The preparation script also installs the Nerd Font symbols needed
+for the icons in the default configuration.
 
 ## Usage
 
