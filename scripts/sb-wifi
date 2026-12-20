@@ -33,42 +33,186 @@ blink_prefix() {
     fi
 }
 
-bad_signal=30
+have() {
+    command -v "$1" >/dev/null 2>&1
+}
 
-# Находим имя активного беспроводного интерфейса (например, wlan0 или wlp2s0)
-iface=$(awk 'NR==3 {gsub(":", "", $1); print $1}' /proc/net/wireless)
-
-if [ -z "$iface" ]; then
+offline() {
     echo "$(blink_prefix)󰤭 Offline ($traffic)"
     exit 0
+}
+
+# Ищем интерфейс, через который идёт маршрут по умолчанию.
+iface=$(ip route show default 2>/dev/null | awk '
+    /^default/ {
+        for (i = 1; i < NF; i++)
+            if ($i == "dev") {
+                print $(i + 1)
+                exit
+            }
+    }')
+if [ -z "$iface" ] && [ -r /proc/net/route ]; then
+    iface=$(awk '$2 == "00000000" { print $1; exit }' /proc/net/route)
+fi
+[ -n "$iface" ] || offline
+
+# Определяем тип соединения по интерфейсу.
+type=unknown
+if [ -d "/sys/class/net/$iface/wireless" ]; then
+    type=wifi
+fi
+case "$iface" in
+    wl*|wlan*|wifi*) type=wifi ;;
+    tun*|tap*|wg*|tailscale*|zt*|ppp*|ipsec*|vti*)
+        [ "$type" = unknown ] && type=vpn
+        ;;
+    bnep*)
+        [ "$type" = unknown ] && type=bluetooth
+        ;;
+    eth*|en*)
+        [ "$type" = unknown ] && type=ethernet
+        ;;
+    wwan*|wwp*|rmnet*|cdc-wdm*)
+        [ "$type" = unknown ] && type=mobile
+        ;;
+esac
+if [ "$type" = unknown ] && [ -e "/sys/class/net/$iface/device" ]; then
+    type=ethernet
 fi
 
-# Получаем SSID через iw
-ssid=$(iw dev "$iface" link 2>/dev/null | awk -F': ' '/SSID/ {print $2}')
-
-if [ -z "$ssid" ]; then
-    echo "$(blink_prefix)󰤭 Offline ($traffic)"
-    exit 0
+# Определяем менеджер подключения и берём из него имя соединения.
+manager=
+conn_name=
+nm_type=
+if have nmcli; then
+    nm_info=$(nmcli -t -f GENERAL.TYPE,GENERAL.STATE,GENERAL.CONNECTION \
+        device show "$iface" 2>/dev/null) || nm_info=
+    if [ -n "$nm_info" ]; then
+        nm_state=$(printf '%s\n' "$nm_info" |
+            sed -n 's/^GENERAL.STATE://p' | head -n1)
+        case "$nm_state" in
+            *connected*)
+                manager=networkmanager
+                nm_type=$(printf '%s\n' "$nm_info" |
+                    sed -n 's/^GENERAL.TYPE://p' | head -n1)
+                conn_name=$(printf '%s\n' "$nm_info" |
+                    sed -n 's/^GENERAL.CONNECTION://p' | head -n1)
+                ;;
+        esac
+    fi
+fi
+if [ -z "$manager" ] && have networkctl; then
+    if networkctl list --no-legend 2>/dev/null |
+        awk -v iface="$iface" '$2 == iface && $NF == "configured" {
+            found = 1
+        }
+        END { exit !found }'; then
+        manager=systemd-networkd
+    fi
+fi
+if [ -z "$manager" ] && [ -r /run/network/ifstate ] &&
+    grep -q "^$iface=" /run/network/ifstate 2>/dev/null; then
+    manager=ifupdown
 fi
 
-# Переводим уровень качества (из 70) в проценты
-qual=$(awk 'NR==3 {print int($3 * 100 / 70)}' /proc/net/wireless)
-qual=${qual:-0}
-[ "$qual" -gt 100 ] && qual=100
-[ "$qual" -lt 0 ] && qual=0
-
-if [ "$qual" -ge 75 ]; then
-    icon="󰤨"
-elif [ "$qual" -ge 50 ]; then
-    icon="󰤥"
-elif [ "$qual" -ge 25 ]; then
-    icon="󰤢"
-else
-    icon="󰤟"
+if [ "$manager" = networkmanager ] && [ -n "$nm_type" ]; then
+    case "$nm_type" in
+        wifi) type=wifi ;;
+        ethernet) type=ethernet ;;
+        vpn|wireguard|tun) type=vpn ;;
+        bluetooth) type=bluetooth ;;
+        gsm|cdma) type=mobile ;;
+    esac
 fi
 
-if [ "$qual" -lt "$bad_signal" ]; then
-    echo "$(blink_prefix)$icon $ssid (${qual}% $traffic)"
-else
-    echo "$icon $ssid (${qual}% $traffic)"
-fi
+get_ssid() {
+    ssid=
+    if have iw; then
+        ssid=$(iw dev "$iface" link 2>/dev/null |
+            sed -n 's/^[[:space:]]*SSID:[[:space:]]*//p' | head -n1)
+    fi
+    if [ -z "$ssid" ] && have nmcli; then
+        ssid=$(nmcli -t -f IN-USE,SSID device wifi list --rescan no \
+            2>/dev/null | awk -F: '$1 == "*" {
+                sub(/^\*:/, "")
+                print
+                exit
+            }')
+    fi
+    if [ -z "$ssid" ] && have wpa_cli; then
+        ssid=$(wpa_cli -i "$iface" status 2>/dev/null |
+            sed -n 's/^ssid=//p' | head -n1)
+    fi
+    if [ -z "$ssid" ] && have iwctl; then
+        ssid=$(iwctl station "$iface" show 2>/dev/null |
+            sed -n 's/^[[:space:]]*Connected network[[:space:]]*//p' |
+            head -n1)
+    fi
+    printf '%s' "$ssid"
+}
+
+get_quality() {
+    qual=$(awk -v iface="$iface" '$1 == iface ":" {
+        print int($3 * 100 / 70)
+        exit
+    }' /proc/net/wireless 2>/dev/null)
+    if [ -z "$qual" ] && have iw; then
+        signal=$(iw dev "$iface" link 2>/dev/null |
+            awk '/signal:/ { print $2; exit }')
+        if [ -n "$signal" ]; then
+            qual=$(( (signal + 100) * 100 / 70 ))
+        fi
+    fi
+    if [ -z "$qual" ] && have nmcli; then
+        qual=$(nmcli -t -f IN-USE,SIGNAL device wifi list --rescan no \
+            2>/dev/null | awk -F: '$1 == "*" { print $2; exit }')
+    fi
+    case "$qual" in
+        ''|*[!0-9-]*) qual=0 ;;
+    esac
+    [ "$qual" -gt 100 ] && qual=100
+    [ "$qual" -lt 0 ] && qual=0
+    printf '%s' "$qual"
+}
+
+label=${conn_name:-$iface}
+
+case "$type" in
+    wifi)
+        ssid=$(get_ssid)
+        [ -n "$ssid" ] || ssid=$label
+        qual=$(get_quality)
+        bad_signal=30
+
+        if [ "$qual" -ge 75 ]; then
+            icon="󰤨"
+        elif [ "$qual" -ge 50 ]; then
+            icon="󰤥"
+        elif [ "$qual" -ge 25 ]; then
+            icon="󰤢"
+        else
+            icon="󰤟"
+        fi
+
+        if [ "$qual" -lt "$bad_signal" ]; then
+            echo "$(blink_prefix)$icon $ssid (${qual}% $traffic)"
+        else
+            echo "$icon $ssid (${qual}% $traffic)"
+        fi
+        ;;
+    ethernet)
+        echo "󰈀 $label ($traffic)"
+        ;;
+    vpn)
+        echo "󰖂 $label ($traffic)"
+        ;;
+    bluetooth)
+        echo "󰂯 $label ($traffic)"
+        ;;
+    mobile)
+        echo "󰀲 $label ($traffic)"
+        ;;
+    *)
+        echo "󰀲 $label ($traffic)"
+        ;;
+esac

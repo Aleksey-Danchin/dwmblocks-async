@@ -28,6 +28,7 @@ apt-get install -y --no-install-recommends \
     fontconfig \
     fonts-dejavu-core \
     gawk \
+    iproute2 \
     iw \
     unzip \
     wireplumber \
